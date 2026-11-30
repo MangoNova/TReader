@@ -175,26 +175,37 @@ public partial class ReaderView : UserControl
 
         if (Math.Abs(targetY - currentY) < 0.5) return;
 
-        // 尝试把落点吸附到所在行的顶部，避免半行跨页；失败则退回纯像素滚动
+        // 把落点吸附到"显示行"（WordWrap 折行后的每一行）的行顶，避免半行跨页
         try
         {
             var textView = _textEditor.TextArea.TextView;
             if (textView != null)
             {
-                var targetLine = textView.GetDocumentLineByVisualTop(targetY);
-                if (targetLine != null && targetLine.LineNumber > 0)
+                var docLine = textView.GetDocumentLineByVisualTop(targetY);
+                if (docLine != null)
                 {
-                    var snappedY = textView.GetVisualTopByDocumentLine(targetLine.LineNumber);
-                    // 只有当吸附位移小于一屏、且落点相对当前位移方向正确时才吸附。
-                    // WordWrap 下长段落会折成高于一屏的行，若仍吸到其行首：
-                    // 向前翻会退回行首、在两页间振荡；向后翻会一次跳回多屏。
-                    var snapDistance = Math.Abs(snappedY - targetY);
-                    var movedEnough = forward
-                        ? snappedY >= currentY + 0.5
-                        : snappedY <= currentY - 0.5;
-                    if (snapDistance < viewportHeight && movedEnough)
+                    // 可见范围内直接取 VisualLine；落点在一屏外时按需构建
+                    var vl = textView.GetVisualLineFromVisualTop(targetY)
+                             ?? textView.GetOrConstructVisualLine(docLine);
+                    if (vl != null)
                     {
-                        targetY = Math.Clamp(snappedY, 0, maxOffset);
+                        // 找到落点所在的显示行，吸附到它的行顶。
+                        // 注意不能吸"文档行"行首：长段落折行后一个文档行高出多屏，
+                        // 吸段首会向前翻时退回行首（两页间振荡）、向后翻时一次跳多屏。
+                        var textLine = vl.GetTextLineByVisualYPosition(targetY);
+                        if (textLine != null)
+                        {
+                            var snappedY = vl.GetTextLineVisualYPosition(textLine, AvaloniaEdit.Rendering.VisualYPosition.LineTop);
+                            // 仅当吸附位移小于一屏、且落点相对当前位移方向正确时才吸附
+                            var snapDistance = Math.Abs(snappedY - targetY);
+                            var movedEnough = forward
+                                ? snappedY >= currentY + 0.5
+                                : snappedY <= currentY - 0.5;
+                            if (snapDistance < viewportHeight && movedEnough)
+                            {
+                                targetY = Math.Clamp(snappedY, 0, maxOffset);
+                            }
+                        }
                     }
                 }
             }
